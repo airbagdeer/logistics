@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מיפוי לוגיסטיקה</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:16px;background:#f5f5f5;color:#111}
+  button{font-size:16px;padding:12px;border:1px solid #ccc;border-radius:8px;background:#fff;color:#111}
+  button:disabled{opacity:.4}
+  .row{display:flex;gap:8px;margin-top:16px}
+  .row button{flex:1}
+  .users button.active{background:#2563eb;color:#fff;border-color:#2563eb}
+  label{display:block;margin-top:14px;font-weight:600}
+  input,textarea{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px;margin-top:4px}
+  .field{position:relative}
+  .sug{position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid #ccc;border-radius:8px;list-style:none;margin:0;padding:0;z-index:10;max-height:220px;overflow:auto}
+  .sug:empty{display:none}
+  .sug li{padding:12px;border-bottom:1px solid #eee}
+  #counter{text-align:center;margin-top:12px;color:#555}
+  #next{background:#16a34a;color:#fff;border-color:#16a34a}
+  #del{color:#dc2626}
+</style>
+</head>
+<body>
+<div class="row users" style="margin-top:0">
+  <button data-user="אייל">אייל</button>
+  <button data-user="תומר">תומר</button>
+</div>
+<div id="counter"></div>
+
+<label for="item">פריט</label>
+<div class="field">
+  <input id="item" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="מספר סידורי (או 4 ספרות אחרונות)">
+  <ul class="sug" id="item-sug"></ul>
+</div>
+
+<label for="desc">תיאור פריט</label>
+<input id="desc" autocomplete="off">
+
+<label for="loc">מיקום</label>
+<div class="field">
+  <input id="loc" autocomplete="off">
+  <ul class="sug" id="loc-sug"></ul>
+</div>
+
+<label for="notes">הערות (לא חובה)</label>
+<textarea id="notes" rows="2"></textarea>
+
+<div class="row">
+  <button id="back">→ אחורה</button>
+  <button id="next">המשך ←</button>
+</div>
+<div class="row">
+  <button id="del">מחק רשומה</button>
+  <button id="export">הורד אקסל</button>
+</div>
+
+<script>
+const USERS = ['אייל', 'תומר'];
+const $ = id => document.getElementById(id);
+const [item, desc, loc, notes] = ['item', 'desc', 'loc', 'notes'].map($);
+const load = u => JSON.parse(localStorage.getItem('records:' + u) || '[]');
+
+let user = localStorage.getItem('user') || USERS[0];
+let records = load(user);
+let pos = records.length; // pos === records.length → new blank record
+
+// Autocomplete pulls from both users so serials/locations learned by one help the other.
+const allRecords = () => USERS.flatMap(u => u === user ? records : load(u));
+const unique = arr => [...new Set(arr.filter(Boolean))];
+const descFor = serial => allRecords().findLast(r => r.item === serial)?.desc;
+
+function render() {
+  document.querySelectorAll('[data-user]').forEach(b => b.classList.toggle('active', b.dataset.user === user));
+  const r = records[pos] || {};
+  item.value = r.item || ''; desc.value = r.desc || ''; loc.value = r.loc || ''; notes.value = r.notes || '';
+  $('counter').textContent = pos < records.length
+    ? `עריכת רשומה ${pos + 1} מתוך ${records.length}`
+    : `רשומה חדשה (${records.length} נשמרו)`;
+  $('back').disabled = pos === 0;
+  $('del').style.visibility = pos < records.length ? 'visible' : 'hidden';
+}
+
+function persist() { localStorage.setItem('records:' + user, JSON.stringify(records)); }
+
+function autocomplete(input, list, options, onPick) {
+  const close = () => list.replaceChildren();
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    const matches = q ? options().filter(o => o.toLowerCase().includes(q) && o !== input.value).slice(0, 8) : [];
+    list.replaceChildren(...matches.map(o => {
+      const li = document.createElement('li');
+      li.textContent = o;
+      li.onpointerdown = e => { e.preventDefault(); input.value = o; close(); onPick?.(o); };
+      return li;
+    }));
+  });
+  input.addEventListener('blur', close);
+}
+
+autocomplete(item, $('item-sug'), () => unique(allRecords().map(r => r.item)), s => { desc.value = descFor(s) || desc.value; });
+autocomplete(loc, $('loc-sug'), () => unique(allRecords().map(r => r.loc)));
+item.addEventListener('change', () => { const d = descFor(item.value.trim()); if (d) desc.value = d; });
+
+$('next').onclick = () => {
+  const r = { item: item.value.trim(), desc: desc.value.trim(), loc: loc.value.trim(), notes: notes.value.trim() };
+  if (!r.item || !r.desc || !r.loc) return alert('צריך למלא פריט, תיאור פריט ומיקום');
+  records = pos < records.length ? records.map((x, i) => i === pos ? r : x) : [...records, r];
+  persist();
+  pos++;
+  render();
+  item.focus();
+};
+
+$('back').onclick = () => { if (pos > 0) { pos--; render(); } };
+
+$('del').onclick = () => {
+  if (!confirm('למחוק את הרשומה?')) return;
+  records = records.filter((_, i) => i !== pos);
+  persist();
+  render();
+};
+
+document.querySelectorAll('[data-user]').forEach(b => b.onclick = () => {
+  user = b.dataset.user;
+  localStorage.setItem('user', user);
+  records = load(user);
+  pos = records.length;
+  render();
+});
+
+$('export').onclick = () => {
+  if (!records.length) return alert('אין רשומות לייצוא');
+  const ws = XLSX.utils.json_to_sheet(records.map(r => ({ 'פריט': r.item, 'תיאור פריט': r.desc, 'מיקום': r.loc, 'הערות': r.notes })));
+  ws['!cols'] = [{ wch: 24 }, { wch: 30 }, { wch: 24 }, { wch: 30 }];
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, 'מיפוי');
+  XLSX.writeFile(wb, `לוגיסטיקה-${user}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+};
+
+render();
+</script>
+</body>
+</html>
