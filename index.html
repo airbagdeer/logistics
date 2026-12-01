@@ -25,13 +25,15 @@
   label{display:block;margin:16px 0 6px;font-size:14px;font-weight:600;color:#334155}
   label small{font-weight:400;color:var(--muted)}
   input,textarea{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;background:#f8fafc;transition:border-color .15s,box-shadow .15s}
-  input[readonly]{background:#eef2f7;color:#334155;border-style:dashed}
+  input[readonly],textarea[readonly]{background:#eef2f7;color:#334155;border-style:dashed}
   input:focus,textarea:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
   .field{position:relative}
-  .field input{padding-left:48px}
+  .field input,.field textarea{padding-left:48px}
+  #desc{resize:none;overflow:hidden;line-height:1.4}
   .dd{position:absolute;left:4px;top:4px;bottom:4px;width:40px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:18px;cursor:pointer}
+  [readonly] + .dd{display:none}
   .dd:active{background:#e2e8f0}
-  .sug{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.15);list-style:none;margin:0;padding:4px;z-index:10;max-height:260px;overflow:auto}
+  .sug{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.15);list-style:none;margin:0;padding:4px;z-index:10;max-height:260px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   .sug:empty{display:none}
   .sug li{padding:11px 12px;border-radius:8px;cursor:pointer}
   .sug li:active,.sug li:hover{background:#eff4ff}
@@ -72,7 +74,7 @@
 
     <label for="desc">תיאור פריט</label>
     <div class="field">
-      <input id="desc" autocomplete="off" placeholder="למשל Dell Latitude 5440">
+      <textarea id="desc" rows="1" autocomplete="off" placeholder="למשל Dell Latitude 5440"></textarea>
       <button class="dd" type="button" tabindex="-1" aria-label="הצג רשימה">▾</button>
       <ul class="sug"></ul>
     </div>
@@ -156,12 +158,15 @@ const allRecords = () => USERS.flatMap(u => u === user ? records : load(u));
 const unique = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he'));
 const descFor = id => CATALOG[id] ?? allRecords().findLast(r => r.item === id)?.desc;
 const itemOptions = () => unique([...Object.keys(CATALOG), ...allRecords().map(r => r.item)]).map(s => ({ value: s, hint: descFor(s) }));
+// Description is a textarea so long names wrap on phones; height follows content.
+const growDesc = () => { desc.style.height = 'auto'; desc.style.height = desc.scrollHeight + 3 + 'px'; };
 // Catalog items have exactly one description → lock it.
 const syncDesc = () => {
   const d = CATALOG[item.value.trim()];
   if (d) desc.value = d;
   else if (desc.readOnly) desc.value = ''; // item changed away from a catalog item → drop its stale description
   desc.readOnly = !!d;
+  growDesc();
 };
 
 function render() {
@@ -192,31 +197,35 @@ function autocomplete(input, options, onPick, autoPick = false) {
   };
   const pick = v => { input.value = v; close(); onPick?.(v); };
   const show = (all, typing = false) => {
+    if (input.readOnly) return close();
     const q = all ? '' : input.value.trim().toLowerCase();
     const matches = options().filter(o => `${o.value} ${o.hint || ''}`.toLowerCase().includes(q) && (all || o.value !== input.value));
     if (autoPick && typing && matches.length === 1) return pick(matches[0].value);
     if (!matches.length) return all ? list.replaceChildren(Object.assign(li('עוד לא נוסף כלום'), { className: 'empty' })) : close();
     list.replaceChildren(...matches.map(o => {
       const el = li(o.value, o.hint);
-      el.onpointerdown = e => { e.preventDefault(); pick(o.value); };
+      el.onclick = () => pick(o.value);
       return el;
     }));
   };
   // Only insertions auto-pick, so backspacing never gets "stuck" re-filling.
   input.addEventListener('input', e => input.value.trim() ? show(false, e.inputType?.startsWith('insert')) : close());
-  input.addEventListener('blur', close);
-  field.querySelector('.dd').onpointerdown = e => { e.preventDefault(); list.children.length ? close() : show(true); };
-  document.addEventListener('pointerdown', e => { if (!field.contains(e.target)) close(); });
+  field.querySelector('.dd').onclick = () => list.children.length ? close() : show(true);
+  // Close when touching or focusing anything outside this field (no blur-close: it would kill taps on the list).
+  for (const ev of ['pointerdown', 'focusin']) document.addEventListener(ev, e => { if (!field.contains(e.target)) close(); });
 }
 
 autocomplete(item, itemOptions, s => { desc.value = descFor(s) || desc.value; syncDesc(); loc.focus(); }, true);
 // Picking a description fills the item too, when only one item has it.
 autocomplete(desc, () => unique([...Object.values(CATALOG), ...allRecords().map(r => r.desc)]).map(value => ({ value })), d => {
   const ids = Object.keys(CATALOG).filter(k => CATALOG[k] === d);
-  if (ids.length === 1) { item.value = ids[0]; syncDesc(); }
+  if (ids.length === 1) item.value = ids[0];
+  syncDesc();
 });
 autocomplete(loc, () => unique(allRecords().map(r => r.loc)).map(value => ({ value })));
 item.addEventListener('input', syncDesc);
+desc.addEventListener('input', growDesc);
+desc.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
 item.addEventListener('change', () => { const d = descFor(item.value.trim()); if (d) desc.value = d; syncDesc(); });
 
 $('next').onclick = () => {
