@@ -25,6 +25,7 @@
   label{display:block;margin:16px 0 6px;font-size:14px;font-weight:600;color:#334155}
   label small{font-weight:400;color:var(--muted)}
   input,textarea{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;background:#f8fafc;transition:border-color .15s,box-shadow .15s}
+  input[readonly]{background:#eef2f7;color:#334155;border-style:dashed}
   input:focus,textarea:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
   .field{position:relative}
   .field input{padding-left:48px}
@@ -99,6 +100,49 @@
 
 <script>
 const USERS = ['אייל', 'תומר'];
+// Item catalog (from רשימת_פריטים.xlsx): item number → its one description.
+const CATALOG = {
+  "943084988": "מסך LED HP LA2405X-24\"",
+  "943120444": "שתיאורו ממתג מאובטח ל2 פורטים - HDMI",
+  "943121186": "מסך 24\" LED",
+  "943122952": "תחנת עבודה Z",
+  "943123265": "מחשב מיני שביל החלב",
+  "943123281": "מחשב נתיב רקיע כולל כרטיס גרפי",
+  "941817314": "kvm",
+  "943115428": "מחשב נ\"ר מיני 800 G9 R-BASE",
+  "943116145": "קורא ביומטרי",
+  "912323029": "מערכת ראש אוזניה אחת מחבר RJ9 לטלפוני סיסקו עם מתאם לחיוג ניתוק",
+  "943103523": "דיסק חיצוני בנפח 2 טרה בייט מסוג USB בגלדו 5.5 אינץ",
+  "912932712": "טלפון אדום",
+  "941817280": "ממתג KVM 2:4 חיבור HDMI",
+  "943086710": "צורב DVD חיצוני USB 2",
+  "943105601": "מחשב נייד LENOVO THINKPAD X240 I5-4200U/8G/320GB/12.5\"",
+  "943121137": "מחשב מיני שביל החלב",
+  "943123083": "DELL LATITUDE 5440-I7-1355U-14-32GB-DDR4 5440",
+  "943111070": "תחנת עבודה",
+  "943117432": "תחנת עבודה Z8-G4 XEON 6148 4*16G DDR4 P5000 256GB SSD RPM",
+  "943118976": "מחשב נייד V330",
+  "943116103": "מחשב שולחני HP 800G3 SFF CORE I7-6700 2*8G 1TB K620",
+  "941817298": "pd KVM",
+  "943112961": "מסך ELITEDISPLAY E242 HDMI 24\" LED",
+  "943116335": "מחשב שולחני HP 800G3 SFF CORE I7-6700 2*8G 1TB - ללא כרטיס",
+  "943121160": "מחשב מיני ללא כרטיס גרפי",
+  "943116830": "מסך ELITEDISPLAY E243 HDMI 24\" LED",
+  "943096156": "קורא ביומטרי מסוג PRECISE 200MC",
+  "943119578": "מחשב שולחני מחשב נתיב רקיע I7 כולל כרטיס גרפי",
+  "943118604": "מחשב שולחני מחשב נתיב רקיע I7 כולל כרטיס גרפי",
+  "943101717": "ממתג KVM מאובטח מדגם K204I 4 ערוצים",
+  "943121152": "מחשב נתיב רקיע כולל כרטיס גרפי 800 G6",
+  "943012781": "מסך HP Z32 31.5 INCH 4K UHD",
+  "943121111": "תחנת עבודה",
+  "943105593": "מחשב מחשב מיני I7 G1800",
+  "943110940": "תחנת עבודה",
+  "943119859": "תחנת עבודה",
+  "943111450": "תחנת עבודה",
+  "943093336": "מדפסת לייזר צבעונית דגם C746DN גודל A4 LEXMARK",
+  "943117374": "שרת C480 M5 2.6GHZ 24*32GB DDR4- NVIDIA V100",
+  "943121947": "מחשב נ\"ר כולל כרטיס"
+};
 const $ = id => document.getElementById(id);
 const [item, desc, loc, notes] = ['item', 'desc', 'loc', 'notes'].map($);
 const load = u => JSON.parse(localStorage.getItem('records:' + u) || '[]');
@@ -110,13 +154,22 @@ let pos = records.length; // pos === records.length → new blank record
 // Suggestions pull from both users so serials/locations learned by one help the other.
 const allRecords = () => USERS.flatMap(u => u === user ? records : load(u));
 const unique = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he'));
-const descFor = serial => allRecords().findLast(r => r.item === serial)?.desc;
+const descFor = id => CATALOG[id] ?? allRecords().findLast(r => r.item === id)?.desc;
+const itemOptions = () => unique([...Object.keys(CATALOG), ...allRecords().map(r => r.item)]).map(s => ({ value: s, hint: descFor(s) }));
+// Catalog items have exactly one description → lock it.
+const syncDesc = () => {
+  const d = CATALOG[item.value.trim()];
+  if (d) desc.value = d;
+  else if (desc.readOnly) desc.value = ''; // item changed away from a catalog item → drop its stale description
+  desc.readOnly = !!d;
+};
 
 function render() {
   $('user').value = user;
   $('count').textContent = records.length;
   const r = records[pos] || {};
   item.value = r.item || ''; desc.value = r.desc || ''; loc.value = r.loc || ''; notes.value = r.notes || '';
+  syncDesc();
   const editing = pos < records.length;
   $('status').textContent = editing ? `✏️ עריכת רשומה ${pos + 1} מתוך ${records.length}` : `➕ רשומה חדשה #${records.length + 1}`;
   $('status').classList.toggle('editing', editing);
@@ -126,8 +179,9 @@ function render() {
 
 function persist() { localStorage.setItem('records:' + user, JSON.stringify(records)); }
 
-// options() → [{value, hint?}]. Typing filters; ▾ shows everything added so far.
-function autocomplete(input, options, onPick) {
+// options() → [{value, hint?}]. Typing filters (by value or hint); ▾ shows everything.
+// autoPick: while typing forward, a single remaining match is filled in automatically.
+function autocomplete(input, options, onPick, autoPick = false) {
   const field = input.parentElement, list = field.querySelector('.sug');
   const close = () => list.replaceChildren();
   const li = (text, hint) => {
@@ -136,27 +190,34 @@ function autocomplete(input, options, onPick) {
     if (hint) el.appendChild(Object.assign(document.createElement('small'), { textContent: hint }));
     return el;
   };
-  const show = all => {
+  const pick = v => { input.value = v; close(); onPick?.(v); };
+  const show = (all, typing = false) => {
     const q = all ? '' : input.value.trim().toLowerCase();
-    const matches = options().filter(o => o.value.toLowerCase().includes(q) && (all || o.value !== input.value));
+    const matches = options().filter(o => `${o.value} ${o.hint || ''}`.toLowerCase().includes(q) && (all || o.value !== input.value));
+    if (autoPick && typing && matches.length === 1) return pick(matches[0].value);
     if (!matches.length) return all ? list.replaceChildren(Object.assign(li('עוד לא נוסף כלום'), { className: 'empty' })) : close();
     list.replaceChildren(...matches.map(o => {
       const el = li(o.value, o.hint);
-      el.onpointerdown = e => { e.preventDefault(); input.value = o.value; close(); onPick?.(o.value); };
+      el.onpointerdown = e => { e.preventDefault(); pick(o.value); };
       return el;
     }));
   };
-  input.addEventListener('input', () => input.value.trim() ? show(false) : close());
+  // Only insertions auto-pick, so backspacing never gets "stuck" re-filling.
+  input.addEventListener('input', e => input.value.trim() ? show(false, e.inputType?.startsWith('insert')) : close());
   input.addEventListener('blur', close);
   field.querySelector('.dd').onpointerdown = e => { e.preventDefault(); list.children.length ? close() : show(true); };
   document.addEventListener('pointerdown', e => { if (!field.contains(e.target)) close(); });
 }
 
-autocomplete(item, () => unique(allRecords().map(r => r.item)).map(s => ({ value: s, hint: descFor(s) })),
-  s => { desc.value = descFor(s) || desc.value; });
-autocomplete(desc, () => unique(allRecords().map(r => r.desc)).map(value => ({ value })));
+autocomplete(item, itemOptions, s => { desc.value = descFor(s) || desc.value; syncDesc(); loc.focus(); }, true);
+// Picking a description fills the item too, when only one item has it.
+autocomplete(desc, () => unique([...Object.values(CATALOG), ...allRecords().map(r => r.desc)]).map(value => ({ value })), d => {
+  const ids = Object.keys(CATALOG).filter(k => CATALOG[k] === d);
+  if (ids.length === 1) { item.value = ids[0]; syncDesc(); }
+});
 autocomplete(loc, () => unique(allRecords().map(r => r.loc)).map(value => ({ value })));
-item.addEventListener('change', () => { const d = descFor(item.value.trim()); if (d) desc.value = d; });
+item.addEventListener('input', syncDesc);
+item.addEventListener('change', () => { const d = descFor(item.value.trim()); if (d) desc.value = d; syncDesc(); });
 
 $('next').onclick = () => {
   const r = { item: item.value.trim(), desc: desc.value.trim(), loc: loc.value.trim(), notes: notes.value.trim() };
